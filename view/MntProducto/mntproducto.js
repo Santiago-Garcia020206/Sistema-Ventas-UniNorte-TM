@@ -1,118 +1,108 @@
-var modalTrigger = null;
+var tabla;
 
- function init(){
-    $("#producto_form").on("submit",function(e){
-        guardaryeditar(e);
-    });
- }
- init();
+function alerta(titulo, texto, icono){
+    return Swal.fire({title: titulo, text: texto, icon: icono});
+}
 
 $(document).ready(function(){
-
-    tabla = $('#producto_data').dataTable({
-
-        "aProcessing": true, // Activamos el procesamiento de datatables
-        "aServerSide": true, // Paginación y filtrado realizados por el servidor
-        dom: 'Bfrtip', // Definimos los elementos del control de tabla
-
-        buttons: [
-            'copyHtml5',
-            'excelHtml5',
-            'csvHtml5',
-            'pdfHtml5'
-        ],
-
-        "ajax": {
-            url: '../../controller/producto.php?op=listar',
-            type: "get",
-            dataType: "json",
-            error: function(e){
-                console.log(e.responseText);
+    tabla = $('#producto_data').DataTable({
+        dom: 'frtip',
+        ajax: {
+            url: '../../controller/producto.php?op=listar&estado=' + ESTADO_INICIAL,
+            type: 'get',
+            dataType: 'json',
+            error: function(xhr){
+                if (xhr.status === 401) { window.location = '../login/'; return; }
+                console.log(xhr.responseText);
             }
         },
-
-        "bDestroy": true,
-        "responsive": true,
-        "bInfo": true,
-        "iDisplayLength": 10, //Por cada 10 registros hace una paginación
-
-        "order": [[ 0, "asc" ]],
-
-        "language": {
-            "sProcessing": "Procesando...",
-            "sLengthMenu": "Mostrar _MENU_ registros",
-            "sZeroRecords": "No se encontraron resultados",
-            "sEmptyTable": "Ningún dato disponible en esta tabla",
-            "sInfo": "Mostrando un total de _TOTAL_ registros",
-            "sInfoEmpty": "Mostrando un total de 0 registros",
-            "sInfoFiltered": "(Filtrado de un total de _MAX_ registros)",
-            "sInfoPostFix": "",
-            "sSearch": "Buscar:",
-            "sUrl": "",
-            "sInfoThousands": ",",
-            "sLoadingRecords": "Cargando...",
-            "oPaginate": {
-                "sFirst": "Primero",
-                "sLast": "Último",
-                "sNext": "Siguiente",
-                "sPrevious": "Anterior"
-            },
-            "oAria": {
-                "sSortAscending": ": Activar para ordenar la columna de manera ascendente",
-                "sSortDescending": ": Activar para ordenar la columna de manera descendente"
-            }
+        destroy: true,
+        responsive: true,
+        info: true,
+        pageLength: 10,
+        order: [[0, 'asc']],
+        columnDefs: [{ orderable: false, targets: [5, 6] }],
+        language: {
+            sProcessing: "Procesando...", sLengthMenu: "Mostrar _MENU_ registros",
+            sZeroRecords: "No se encontraron resultados", sEmptyTable: "Ningún dato disponible en esta tabla",
+            sInfo: "Mostrando un total de _TOTAL_ registros", sInfoEmpty: "Mostrando un total de 0 registros",
+            sInfoFiltered: "(filtrado de un total de _MAX_ registros)", sSearch: "Buscar:",
+            sLoadingRecords: "Cargando...",
+            oPaginate: { sFirst: "Primero", sLast: "Último", sNext: "Siguiente", sPrevious: "Anterior" }
         }
+    });
 
-    }).DataTable();
+    $("#producto_form").on("submit", guardaryeditar);
 
+    $("#filtroEstado").on("change", function(){
+        tabla.ajax.url('../../controller/producto.php?op=listar&estado=' + $(this).val()).load();
+    });
 });
 
 function guardaryeditar(e){
     e.preventDefault();
-    var formData = new FormData($("#producto_form")[0]);
     $.ajax({
         url: "../../controller/producto.php?op=guardaryeditar",
         type: "POST",
-        data: formData,
+        data: new FormData($("#producto_form")[0]),
         contentType: false,
         processData: false,
-        dataType: "json",
-        success: function(response){
-            if (!response.success) {
-                window.alert(response.message || "No se pudo guardar el producto.");
-                return;
-            }
-            $('#producto_form')[0].reset();
-            $("#modalmantenimiento").modal('hide');
-            $('#producto_data').DataTable().ajax.reload();
-        },
-        error: function(xhr){
-            var message = xhr.responseJSON && xhr.responseJSON.message;
-            window.alert(message || "No se pudo guardar el producto. Verifica los datos e inténtalo de nuevo.");
-        }
+        dataType: "json"
+    }).done(function(){
+        var edito = $('#prod_id').val() !== '';
+        $('#modalmantenimiento').modal('hide');
+        tabla.ajax.reload(null, false);
+        alerta('Registro guardado', edito ? 'El producto se actualizó correctamente.' : 'El producto se registró correctamente.', 'success');
+    }).fail(function(xhr){
+        var msg = xhr.responseJSON && xhr.responseJSON.message;
+        alerta('Error', msg || 'No se pudo guardar el producto.', 'error');
+    });
+}
+
+function editar(prod_id){
+    $.post("../../controller/producto.php?op=mostrar", {prod_id: prod_id}, function(data){
+        $('#prod_id').val(data.prod_id);
+        $('#prod_nom').val(data.prod_nom);
+        $('#mdltitulo').text('Editar Registro');
+        $('#modalmantenimiento').modal('show');
+    }, 'json').fail(function(xhr){
+        alerta('Error', (xhr.responseJSON && xhr.responseJSON.message) || 'No se pudo cargar el producto.', 'error');
+    });
+}
+
+function eliminar(prod_id){
+    Swal.fire({
+        title: 'Eliminar producto', text: '¿Desea eliminar este registro?', icon: 'warning',
+        showCancelButton: true, confirmButtonText: 'Sí, eliminar', cancelButtonText: 'Cancelar', reverseButtons: true
+    }).then(function(r){
+        if (!r.isConfirmed) return;
+        $.post("../../controller/producto.php?op=eliminar", {prod_id: prod_id}, function(){
+            tabla.ajax.reload(null, false);
+            alerta('Eliminado', 'El registro se eliminó correctamente.', 'success');
+        }, 'json').fail(function(){
+            alerta('Error', 'No se pudo eliminar el producto.', 'error');
+        });
+    });
+}
+
+function restaurar(prod_id){
+    Swal.fire({
+        title: 'Restaurar producto', text: '¿Desea volver a activar este producto?', icon: 'question',
+        showCancelButton: true, confirmButtonText: 'Sí, restaurar', cancelButtonText: 'Cancelar', reverseButtons: true
+    }).then(function(r){
+        if (!r.isConfirmed) return;
+        $.post("../../controller/producto.php?op=restaurar", {prod_id: prod_id}, function(){
+            tabla.ajax.reload(null, false);
+            alerta('Restaurado', 'El producto vuelve a estar activo.', 'success');
+        }, 'json').fail(function(xhr){
+            alerta('No se pudo restaurar', (xhr.responseJSON && xhr.responseJSON.message) || 'Ocurrió un error inesperado.', 'error');
+        });
     });
 }
 
 $(document).on("click", "#btnNuevo", function(){
-    modalTrigger = this;
     $("#producto_form")[0].reset();
-    $("#modalmantenimiento").modal("show");
-})
-
-$("#modalmantenimiento").on("hide.bs.modal", function(){
-    if (this.contains(document.activeElement)) {
-        document.activeElement.blur();
-    }
-}).on("hidden.bs.modal", function(){
-    if (modalTrigger && document.contains(modalTrigger)) {
-        modalTrigger.focus();
-    }
+    $('#prod_id').val('');
+    $('#mdltitulo').text('Nuevo Registro');
+    $('#modalmantenimiento').modal('show');
 });
-
-function eliminar(prod_id){
-    alert("FUNCION ELIMINAR ID: "+prod_id)
-    $.post("../../controller/producto.php?op=eliminar", {prod_id:prod_id}, function(data){
-
-    })
-
-}
